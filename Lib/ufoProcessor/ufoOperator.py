@@ -820,7 +820,7 @@ class UFOOperator(object):
             # assume all items in the memoize cache to be stale
             if self.debug:
                 note = f"setMathModel: changing useVarlib to {useVarlib} and clearing the cache."
-            self.logger.info(note)
+                self.logger.info(note)
             self.changed()
             self.useVarlib = useVarlib
         else:
