@@ -568,6 +568,7 @@ class UFOOperator(object):
     def changed(self):
         # clears everything relating to this designspacedocument
         # the cache could contain more designspacedocument objects.
+        # specify checkFuncName if you want to see only
         if _memoizeCache == None:
             # it can happen that changed is called after we're already clearing out.
             # Otherwise it _memoizeCache will be a dict.
@@ -584,9 +585,9 @@ class UFOOperator(object):
 
     def glyphChanged(self, glyphName, includeDependencies=False):
         """Clears this one specific glyph from the memoize cache
-        includeDependencies = True: check where glyphName is used as a component
+            includeDependencies = True: check where glyphName is used as a component
             and remove those as well.
-            Note: this must be check in each discreteLocation separately
+            Note: this must be checked in each discreteLocation separately
             because they can have different constructions."""
         changedNames = set()
         changedNames.add(glyphName)
@@ -628,7 +629,8 @@ class UFOOperator(object):
         names = set()
         for funcName, data in list(_memoizeCache.keys()):
             if funcName in self._cachedCallbacksWithGlyphNames and data["self"] == self:
-                names.add(data["glyphName"])
+                names.add(f"{funcName}: {data["glyphName"]}")
+                #print('\t\tglyphsInCache', funcName, data)
         names = list(names)
         names.sort()
         return names
@@ -810,8 +812,25 @@ class UFOOperator(object):
                 sources.append(s)
         return sources
 
+    def setMathModel(self, useVarlib=True):
+        # method to explicitly set the math model for this operator.
+        # If it is different from the current setting, reset the cache
+        if useVarlib != self.useVarlib:
+            # the new setting is different from what we had
+            # assume all items in the memoize cache to be stale
+            if self.debug:
+                note = f"setMathModel: changing useVarlib to {useVarlib} and clearing the cache."
+            self.logger.info(note)
+            self.changed()
+            self.useVarlib = useVarlib
+        else:
+            if self.debug:
+                note = f"setMathModel: {useVarlib} requested, no change, useVarlib is set to {self.useVarlib} already."
+                self.logger.info(note)
+
     def getVariationModel(self, items, axes, bias=None):
         # Return either a mutatorMath or a varlib.model object for calculating.
+        # preferVarlib is a flag to override useVarlib
         if self.useVarlib:
             # use the varlib variation model
             try:
@@ -918,14 +937,16 @@ class UFOOperator(object):
 
     def generateUFOs(self, useVarlib=None, doRules=False):
         # generate an UFO for each of the instance locations
-        previousModel = self.useVarlib
+        print("\t(generateUFOs)")
+        self.setMathModel(useVarlib)
+        #previousModel = self.useVarlib
         generatedFontPaths = []
-        if useVarlib is not None:
-            self.useVarlib = useVarlib
+        #if useVarlib is not None:
+        #    self.useVarlib = useVarlib
         glyphCount = 0
         self.loadFonts()
-        if self.debug:
-            self.logger.info("## generateUFO")
+        #if self.debug:
+        #    self.logger.info("## generateUFO")
         for instanceDescriptor in self.doc.instances:
             if self.debug:
                 self.logger.infoItem(f"Generating UFO at designspaceLocation {instanceDescriptor.getFullDesignLocation(self.doc)}")
@@ -961,7 +982,7 @@ class UFOOperator(object):
             glyphCount += len(font)
         if self.debug:
             self.logger.info(f"\t\tGenerated {glyphCount} glyphs altogether.")
-        self.useVarlib = previousModel
+        #self.useVarlib = previousModel
         return generatedFontPaths
 
     generateUFO = generateUFOs
@@ -1753,12 +1774,12 @@ class UFOOperator(object):
         return data
 
     @memoize
-    def makeOneGlyph(self, glyphName, location, decomposeComponents=True, useVarlib=False, roundGeometry=False, clip=False):
+    def makeOneGlyph(self, glyphName, location, decomposeComponents=True, useVarlib=None, roundGeometry=False, clip=False):
         """
         glyphName:
         location: location including discrete axes, in **designspace** coordinates.
         decomposeComponents: decompose all components so we get a proper representation of the shape
-        useVarlib: use varlib as mathmodel. Otherwise it is mutatorMath
+        useVarlib: True: use varlib as mathmodel. False: use mutatorMath. None / default: do not change the setting.
         roundGeometry: round all geometry to integers
         clip: restrict axis values to the defined minimum and maximum
 
@@ -1779,8 +1800,8 @@ class UFOOperator(object):
                 if self.debug:
                     self.logger.info(f"\t\tmakeOneGlyph reports: {location} has illegal value for discrete location")
                 return None
-        previousModel = self.useVarlib
-        self.useVarlib = useVarlib
+        if useVarlib is not None:
+            self.setMathModel(useVarlib)
         glyphInstanceObject = None
         glyphMutator, unicodes = self.getGlyphMutator(glyphName, decomposeComponents=decomposeComponents, discreteLocation=discreteLocation)
         if not glyphMutator: return None
@@ -1809,7 +1830,7 @@ class UFOOperator(object):
             glyphInstanceObject.unicodes = unicodes
             if roundGeometry:
                 glyphInstanceObject.round()
-        self.useVarlib = previousModel
+        #self.useVarlib = previousModel
         return glyphInstanceObject
 
     def makeOneInfo(self, location, roundGeometry=False, clip=False):
@@ -2093,3 +2114,23 @@ if __name__ == "__main__":
     print(doc.elidedFallbackName)
     doc.write(ds5Path)
     print('ds5Path', ds5Path)
+
+
+
+
+    # check if a change in the math model resets the memoize cache
+    print("testing setMathModel")
+    randomLocation = doc.randomLocation()
+    doc.setMathModel(useVarlib=True)
+    # get one glyph
+    print("1 generating 2 glyphs")
+    res = doc.makeOneGlyph("glyphOne", location=randomLocation)
+    print("2 test cached: ", doc.glyphsInCache())
+    res = doc.makeOneGlyph("glyphTwo", location=randomLocation)
+    print("3 test cached: ", doc.glyphsInCache())
+    
+    print("4 changing math model to False")
+    doc.setMathModel(useVarlib=False)
+    print("5 cached", doc.glyphsInCache())
+    res = doc.makeOneGlyph("glyphTwo", location=randomLocation)
+    print("6 cached", doc.glyphsInCache())
